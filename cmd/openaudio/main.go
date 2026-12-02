@@ -705,8 +705,10 @@ func startEchoProxy(hostUrl *url.URL, logger *zap.Logger, coreService *coreServe
 		return c.JSON(http.StatusOK, getHealthCheckResponse(hostUrl, coreService, storageService))
 	})
 
+	maxDiskUsed := oaenv.GetInt(0, "OPENAUDIO_HEALTH_CHECK_MAX_DISK_USED_PERCENT")
 	baseRoutes.GET("/health_check", func(c echo.Context) error {
-		return c.JSON(http.StatusOK, getHealthCheckResponse(hostUrl, coreService, storageService))
+		status := coreDiskHealthStatus(c, cfg.RootDir, maxDiskUsed)
+		return c.JSON(status, getHealthCheckResponse(hostUrl, coreService, storageService))
 	})
 
 	baseRoutes.GET("/consensus-check", func(c echo.Context) error {
