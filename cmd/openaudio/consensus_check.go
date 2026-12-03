@@ -55,7 +55,7 @@ func handleConsensusCheck(c echo.Context, coreService *coreServer.CoreService) e
 		return c.JSON(http.StatusOK, consensusCheckResponse{Threshold: threshold, Nodes: []nodeResult{}})
 	}
 
-	results := checkNodeHealth(ctx, endpoints)
+	results := checkNodeHealth(ctx, endpoints, threshold)
 
 	healthyCount := 0
 	for _, r := range results {
@@ -83,10 +83,15 @@ func handleConsensusCheck(c echo.Context, coreService *coreServer.CoreService) e
 	})
 }
 
-func checkNodeHealth(ctx context.Context, endpoints []string) []nodeResult {
+func checkNodeHealth(ctx context.Context, endpoints []string, threshold int) []nodeResult {
 	results := make([]nodeResult, len(endpoints))
 	var wg sync.WaitGroup
-	client := &http.Client{Timeout: 3 * time.Second}
+	timeout := 3 * time.Second
+	if threshold == 80 {
+		// The deadline includes reading the full health report, including storage peer data.
+		timeout = 6 * time.Second
+	}
+	client := &http.Client{Timeout: timeout}
 
 	for i, ep := range endpoints {
 		wg.Add(1)
