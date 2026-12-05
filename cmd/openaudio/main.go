@@ -40,6 +40,7 @@ import (
 	"github.com/OpenAudio/go-openaudio/pkg/lifecycle"
 	"github.com/OpenAudio/go-openaudio/pkg/location"
 	aLogger "github.com/OpenAudio/go-openaudio/pkg/logger"
+	"github.com/OpenAudio/go-openaudio/pkg/mcp"
 	"github.com/OpenAudio/go-openaudio/pkg/mediorum"
 	"github.com/OpenAudio/go-openaudio/pkg/mediorum/server"
 	"github.com/OpenAudio/go-openaudio/pkg/mediorum/server/signature"
@@ -166,6 +167,7 @@ func main() {
 	}
 
 	systemService := system.NewSystemService(coreService, storageService)
+	mcpConfig := mcp.ConfigFromEnv(hostUrl)
 
 	services := []struct {
 		name    string
@@ -175,7 +177,7 @@ func main() {
 		{
 			"audiusd-echo-server",
 			func() error {
-				return startEchoProxy(hostUrl, rootLogger, coreService, storageService, systemService, ethService, etlService, cfg)
+				return startEchoProxy(hostUrl, rootLogger, coreService, storageService, systemService, ethService, etlService, cfg, mcpConfig)
 			},
 			true,
 		},
@@ -211,6 +213,11 @@ func main() {
 				return etlService.Run()
 			},
 			cfg.EnableETL,
+		},
+		{
+			"mcp",
+			func() error { return mcp.Run(ctx, mcpConfig, rootLogger) },
+			mcpConfig.Enabled,
 		},
 	}
 
@@ -561,7 +568,7 @@ func setProtobufField(msgReflect protoreflect.Message, field protoreflect.FieldD
 	return nil
 }
 
-func startEchoProxy(hostUrl *url.URL, logger *zap.Logger, coreService *coreServer.CoreService, storageService *server.StorageService, systemService *system.SystemService, ethService *eth.EthService, etlService *etlserver.ETLService, cfg *config.Config) error {
+func startEchoProxy(hostUrl *url.URL, logger *zap.Logger, coreService *coreServer.CoreService, storageService *server.StorageService, systemService *system.SystemService, ethService *eth.EthService, etlService *etlserver.ETLService, cfg *config.Config, mcpConfig mcp.Config) error {
 	// Explorer console requires ETL to be enabled
 	consoleEnabled := cfg.EnableExplorer && cfg.EnableETL && etlService != nil
 	e := echo.New()
@@ -798,6 +805,21 @@ func startEchoProxy(hostUrl *url.URL, logger *zap.Logger, coreService *coreServe
 			return nil
 		}
 		proxyGroup.Any(proxy.path, echo.WrapHandler(reverseProxy))
+	}
+
+	// The Audius MCP server answers its own CORS and streams responses, so
+	// its routes skip the CORS rewrite above. Echo matches these before the
+	// storage catch-all.
+	if mcpConfig.Enabled {
+		target, err := url.Parse(mcpConfig.TargetURL())
+		if err != nil {
+			logger.Error("Failed to parse MCP URL", zap.Error(err))
+		} else {
+			mcpProxy := echo.WrapHandler(httputil.NewSingleHostReverseProxy(target))
+			for _, route := range mcp.Routes() {
+				proxyGroup.Any(route, mcpProxy)
+			}
+		}
 	}
 
 	config := getEchoServerConfig(hostUrl)
