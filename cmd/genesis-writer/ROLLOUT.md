@@ -313,8 +313,13 @@ docker run -d --name mirror -v /path/to/mirror:/data/mirror \
 - **`-source`** is an old-chain node that serves `/core/crpc`, i.e. a state-sync
   RPC. The mirror reads blocks through CometBFT's `block` call because core's
   `GetBlock` re-sorts transactions.
-- **`-target`** lists **every** new-chain validator. Each gets every
-  transaction in the same order, so no proposer sees them out of order.
+- **`-target`** lists the new-chain validators to forward to; the first answers
+  status and lookups. Each gets every transaction in the same order.
+  `ForwardTransaction` does not relay to other validators, so a validator the
+  mirror skips proposes empty blocks and the mirror waits through them. Every
+  `-discover-interval` (default 1m) the mirror reads the first target's
+  `/core/nodes` and forwards to any registered validator not listed, best
+  effort: it neither waits for those nor halts on their errors.
 - **`-start-height`** is `new_chain_flush_from_block` in `MANIFEST.json`:
   `source_last_indexed_block` + 1, the first old-chain block the snapshot does
   not contain. (The field keeps its flusher-era name.) It is used only on the
