@@ -17,6 +17,9 @@ func (h *commentCreateHandler) Handle(ctx context.Context, params *Params) error
 	if err := validateCommentWrite(ctx, params, true); err != nil {
 		return err
 	}
+	if err := validateFanClubPostAuthor(params); err != nil {
+		return err
+	}
 	// A comment being created now has not been edited; only comment_update
 	// sets the flag on the live path.
 	return insertCommentWithState(ctx, params, false, false)
@@ -95,6 +98,28 @@ func insertCommentWithState(ctx context.Context, params *Params, isDelete, isEdi
 		}
 	}
 
+	return nil
+}
+
+// validateFanClubPostAuthor lets only the artist start a top-level fan club
+// post. A FanClub comment's entity_id is the artist's user id; fans can still
+// reply to the artist's posts.
+//
+// Checked on the live create path only. The genesis migration replays source
+// rows as they were, and the api read path hides any top-level post that
+// isn't the artist's.
+func validateFanClubPostAuthor(params *Params) error {
+	if params.MetadataString("entity_type") != "FanClub" {
+		return nil
+	}
+	if _, isReply := getCommentParentID(params); isReply {
+		return nil
+	}
+	entityID, _ := params.MetadataInt64("entity_id")
+	if params.UserID != entityID {
+		return NewValidationError("only the artist can create a top-level FanClub post (user %d, artist %d)",
+			params.UserID, entityID)
+	}
 	return nil
 }
 
