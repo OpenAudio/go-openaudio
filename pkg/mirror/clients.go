@@ -18,6 +18,7 @@ import (
 	"connectrpc.com/connect"
 	corev1 "github.com/OpenAudio/go-openaudio/pkg/api/core/v1"
 	"github.com/OpenAudio/go-openaudio/pkg/api/core/v1/v1connect"
+	"go.uber.org/zap"
 )
 
 // CometSource reads blocks through a node's CometBFT RPC, served at
@@ -141,29 +142,50 @@ func (s *CometSource) BlockTime(ctx context.Context, height int64) (time.Time, e
 // ConnectTarget submits to the new chain's validators over ConnectRPC.
 //
 // Every transaction goes to every validator, in the same order. A node's
-// mempool is FIFO and proposals take from its front, but the gossip between
-// validators is asynchronous, so a transaction submitted to one node alone can
-// reach the next proposer out of order. Submitting to each validator directly
-// gives every proposer the same order. Duplicates from gossip are dropped by
-// the mempool, which keys on the hash.
+// mempool is FIFO and proposals take from its front. ForwardTransaction admits
+// to the receiving node's mempool only, without relaying, so a validator the
+// mirror does not forward to never sees its transactions and proposes without
+// them. Submitting to each validator directly gives every proposer the same
+// transactions in the same order. Validators that join after startup are
+// picked up by discovery (discover.go).
 type ConnectTarget struct {
 	chainID string
+	client  *http.Client
 	// primary answers status and committed lookups; it is the first node.
-	primary v1connect.CoreServiceClient
-	nodes   []v1connect.CoreServiceClient
+	primary    v1connect.CoreServiceClient
+	primaryURL string
+	// nodes are the operator's -target list; Forward waits for each.
+	nodes  []v1connect.CoreServiceClient
+	listed map[string]bool // normalized URLs of nodes
+	logger *zap.Logger
+
+	mu         sync.Mutex
+	discovered map[string]*discoveredNode // see discover.go
+	closed     bool
 }
 
 func NewConnectTarget(chainID string, nodeURLs []string, client *http.Client) (*ConnectTarget, error) {
 	if len(nodeURLs) == 0 {
 		return nil, errors.New("no target nodes")
 	}
-	t := &ConnectTarget{chainID: chainID}
+	t := &ConnectTarget{
+		chainID:    chainID,
+		client:     client,
+		primaryURL: strings.TrimSuffix(nodeURLs[0], "/"),
+		listed:     map[string]bool{},
+		logger:     zap.NewNop(),
+		discovered: map[string]*discoveredNode{},
+	}
 	for _, u := range nodeURLs {
 		t.nodes = append(t.nodes, v1connect.NewCoreServiceClient(client, strings.TrimSuffix(u, "/")))
+		t.listed[normalizeNodeURL(u)] = true
 	}
 	t.primary = t.nodes[0]
 	return t, nil
 }
+
+// SetLogger sets where discovery reports joins, departures and failing nodes.
+func (t *ConnectTarget) SetLogger(l *zap.Logger) { t.logger = l }
 
 func (t *ConnectTarget) Status(ctx context.Context) (string, int64, error) {
 	res, err := t.primary.GetStatus(ctx, connect.NewRequest(&corev1.GetStatusRequest{}))
@@ -179,8 +201,10 @@ func (t *ConnectTarget) Status(ctx context.Context) (string, int64, error) {
 // them; a proposal that lands mid-forward would otherwise split a source block
 // across target blocks. Each node still sees transactions in the mirror's
 // order, because the next Forward starts only after this one returns. The
-// error reported is the first one in node order, as before.
+// error reported is the first one in node order, as before. Discovered
+// validators get tx too, queued without waiting (see discover.go).
 func (t *ConnectTarget) Forward(ctx context.Context, tx *corev1.SignedTransaction) error {
+	t.enqueueDiscovered(tx)
 	errs := make([]error, len(t.nodes))
 	var wg sync.WaitGroup
 	for i, n := range t.nodes {

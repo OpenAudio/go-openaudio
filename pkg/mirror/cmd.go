@@ -27,8 +27,12 @@ in block order, exactly once. Run it in its own container next to a node:
     -target https://audius.rickyrombo.com,https://v.audius.rickyrombo.com \
     -start-height 34654625
 
-The source must serve /core/crpc (a state sync RPC node). List every new-chain
-validator as a target: each gets every transaction, in the same order.
+The source must serve /core/crpc (a state sync RPC node). Each target gets
+every transaction, in the same order. The mirror also reads the first target's
+registered validators (GET /core/nodes) every -discover-interval and forwards
+to any it was not given, so a validator that joins later is not left proposing
+blocks without the mirror's transactions. Validators found this way are best
+effort: the mirror neither waits for them nor halts on their errors.
 
 The mirror follows the source block by block: every transaction from one block
 commits before the next block is read. GET /status reports any source block
@@ -75,6 +79,7 @@ func Main(args []string) int {
 	poll := fs.Duration("poll-interval", time.Second, "wait between rounds when there is nothing to do")
 	skipTx := fs.String("skip-tx", "", "comma-separated hashes of transactions to pass over, after investigating a halt; nothing else is ever skipped")
 	attestKeyFile := fs.String("attest-key-file", "", "file holding a registered node's hex private key; enables attesting a refused track's own upload")
+	discoverInterval := fs.Duration("discover-interval", time.Minute, "how often to read the first target's registered validators and forward to any not in -target; 0 turns discovery off")
 	resignPlays := fs.Bool("resign-plays", false, "re-sign each Plays envelope with the -attest-key-file key, so plays recorded by nodes the target has not registered are admitted")
 	uploadSource := fs.String("upload-source", "", "storage node whose GET /uploads/<id> vouches for a track's upload; defaults to -source")
 	dryRun := fs.Int64("dry-run-blocks", 0, "read this many source blocks from -start-height, report what would be mirrored, submit nothing, and exit")
@@ -102,6 +107,8 @@ func Main(args []string) int {
 		logger.Error("target", zap.Error(err))
 		return 2
 	}
+	target.SetLogger(logger)
+	defer target.Close()
 
 	if *resignPlays && *attestKeyFile == "" {
 		logger.Error("-resign-plays needs -attest-key-file")
@@ -170,6 +177,10 @@ func Main(args []string) int {
 			}
 		}()
 		defer srv.Close()
+	}
+
+	if *discoverInterval > 0 {
+		go target.RunDiscovery(ctx, *discoverInterval)
 	}
 
 	if err := m.Init(ctx); err != nil {
