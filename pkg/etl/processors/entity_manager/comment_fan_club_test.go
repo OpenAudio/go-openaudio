@@ -18,12 +18,13 @@ func TestCommentCreate_FanClubMembersOnly(t *testing.T) {
 	seedUser(t, pool, author, "0xfc1", "fc1u")
 	seedUser(t, pool, target, "0xfc2", "fc2u")
 
-	// FanClub entity_id is the target user id; the trackExists check is
-	// skipped because entity_type != "Track".
+	// FanClub entity_id is the artist's user id, and only the artist can
+	// start a top-level post; the trackExists check is skipped because
+	// entity_type != "Track".
 	meta := `{
 		"comment_id":4007000,
 		"body":"members only",
-		"entity_id":3007001,
+		"entity_id":3007000,
 		"entity_type":"FanClub",
 		"is_members_only":true,
 		"video_url":"https://example.com/post.mp4"
@@ -85,7 +86,7 @@ func TestCommentCreate_RejectsOverlongVideoURL(t *testing.T) {
 	meta := `{
 		"comment_id":4007020,
 		"body":"x",
-		"entity_id":3007021,
+		"entity_id":3007020,
 		"entity_type":"FanClub",
 		"video_url":"` + longURL + `"
 	}`
@@ -109,7 +110,7 @@ func TestCommentCreate_FanClubVideoURLOnly(t *testing.T) {
 	meta := `{
 		"comment_id":4007030,
 		"body":"public text post",
-		"entity_id":3007031,
+		"entity_id":3007030,
 		"entity_type":"FanClub",
 		"video_url":"https://cdn.example.com/v.mp4"
 	}`
@@ -166,5 +167,80 @@ func TestCommentCreate_NonFanClubDefaultsFalse(t *testing.T) {
 	}
 	if videoURL != nil {
 		t.Errorf("video_url should be NULL, got %v", *videoURL)
+	}
+}
+
+// TestCommentCreate_FanClubRejectsTopLevelFromNonArtist — a FanClub comment's
+// entity_id is the artist's user id, and only that artist can start a
+// top-level post. Anyone else is rejected, so the post never reaches the feed.
+func TestCommentCreate_FanClubRejectsTopLevelFromNonArtist(t *testing.T) {
+	pool := setupTestDB(t)
+	seedBlock(t, pool)
+	fan := int64(UserIDOffset + 7050)
+	artist := int64(UserIDOffset + 7051)
+	cid := int64(CommentIDOffset + 7050)
+	seedUser(t, pool, fan, "0xfcb", "fcbu")
+	seedUser(t, pool, artist, "0xfcc", "fccu")
+
+	meta := `{
+		"comment_id":4007050,
+		"body":"not my fan club",
+		"entity_id":3007051,
+		"entity_type":"FanClub"
+	}`
+	mustReject(t, CommentCreate(),
+		buildParams(t, pool, EntityTypeComment, ActionCreate, fan, cid, "0xfcb", meta),
+		"only the artist")
+
+	var exists bool
+	if err := pool.QueryRow(context.Background(),
+		"SELECT EXISTS(SELECT 1 FROM comments WHERE comment_id = $1)",
+		cid).Scan(&exists); err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if exists {
+		t.Error("rejected fan club post should not be written")
+	}
+}
+
+// TestCommentCreate_FanClubAllowsFanReply — fans can still reply to the
+// artist's top-level post.
+func TestCommentCreate_FanClubAllowsFanReply(t *testing.T) {
+	pool := setupTestDB(t)
+	seedBlock(t, pool)
+	artist := int64(UserIDOffset + 7060)
+	fan := int64(UserIDOffset + 7061)
+	postID := int64(CommentIDOffset + 7060)
+	replyID := int64(CommentIDOffset + 7061)
+	seedUser(t, pool, artist, "0xfcd", "fcdu")
+	seedUser(t, pool, fan, "0xfce", "fceu")
+
+	post := `{
+		"comment_id":4007060,
+		"body":"new track friday",
+		"entity_id":3007060,
+		"entity_type":"FanClub"
+	}`
+	mustHandle(t, CommentCreate(),
+		buildParams(t, pool, EntityTypeComment, ActionCreate, artist, postID, "0xfcd", post))
+
+	reply := `{
+		"comment_id":4007061,
+		"body":"can't wait",
+		"entity_id":3007060,
+		"entity_type":"FanClub",
+		"parent_comment_id":4007060
+	}`
+	mustHandle(t, CommentCreate(),
+		buildParams(t, pool, EntityTypeComment, ActionCreate, fan, replyID, "0xfce", reply))
+
+	var parentID int64
+	if err := pool.QueryRow(context.Background(),
+		"SELECT parent_comment_id FROM comment_threads WHERE comment_id = $1",
+		replyID).Scan(&parentID); err != nil {
+		t.Fatalf("query thread: %v", err)
+	}
+	if parentID != postID {
+		t.Errorf("parent_comment_id = %d, want %d", parentID, postID)
 	}
 }
