@@ -1,3 +1,9 @@
+# The Audius MCP server, as one JavaScript file built in AudiusProject/apps
+# (packages/audius-mcp, "bundle" stage). Nodes run it only when
+# OPENAUDIO_MCP_ENABLED=true.
+ARG AUDIUS_MCP_IMAGE=audius/mcp-bundle:latest
+FROM ${AUDIUS_MCP_IMAGE} AS audius-mcp
+
 FROM debian:bookworm-slim AS prod
 
 RUN apt-get update && \
@@ -27,6 +33,10 @@ COPY --from=audius/cpp:bookworm /bin/analyze-key /bin/
 COPY --from=audius/cpp:bookworm /bin/analyze-bpm /bin/
 COPY --from=audius/cpp:bookworm /usr/local/lib/libkeyfinder.so* /usr/local/lib/
 RUN ldconfig
+
+# Runtime and bundle for the optional Audius MCP server (see pkg/mcp).
+COPY --from=node:24.23.0-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=audius-mcp /audius-mcp.mjs /opt/audius-mcp/audius-mcp.mjs
 
 RUN mkdir -p /env
 COPY ./cmd/openaudio/env/* /env/
