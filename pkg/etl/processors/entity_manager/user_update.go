@@ -197,7 +197,8 @@ func updateUser(ctx context.Context, params *Params) error {
 //
 // Key absent → preserve existing. JSON null or 0 → clear. A track id → set.
 // In every case a pick that no longer resolves (deleted track, or a track the
-// user doesn't own) is dropped to NULL rather than stored or rejected.
+// user neither owns nor is an accepted collaborator on) is dropped to NULL
+// rather than stored or rejected.
 //
 // Rejecting was the old behavior and it deadlocked accounts: clients resend
 // the full user object on every profile edit, so a stale artist_pick_track_id
@@ -227,11 +228,11 @@ func resolveArtistPick(ctx context.Context, params *Params, existing *int64) (*i
 	if pick == nil {
 		return nil, nil
 	}
-	owned, err := trackExistsAndOwnedBy(ctx, params.DBTX, *pick, params.UserID)
+	pickable, err := isPickableTrack(ctx, params.DBTX, *pick, params.UserID)
 	if err != nil {
 		return nil, err
 	}
-	if !owned {
+	if !pickable {
 		return nil, nil
 	}
 	return pick, nil
@@ -373,14 +374,25 @@ func getUserHandle(ctx context.Context, dbtx db.DBTX, userID int64) (string, err
 	return "", err
 }
 
-func trackExistsAndOwnedBy(ctx context.Context, dbtx db.DBTX, trackID, ownerID int64) (bool, error) {
-	var exists bool
+// isPickableTrack reports whether userID may set trackID as their artist pick:
+// a live track they own, or one they have accepted a collaborator credit on.
+// Those are the tracks their profile lists.
+func isPickableTrack(ctx context.Context, dbtx db.DBTX, trackID, userID int64) (bool, error) {
+	var pickable bool
 	err := dbtx.QueryRow(ctx, `
 		SELECT EXISTS(
-			SELECT 1 FROM tracks WHERE track_id = $1 AND owner_id = $2 AND is_current = true AND is_delete = false
+			SELECT 1 FROM tracks t
+			WHERE t.track_id = $1 AND t.is_current = true AND t.is_delete = false
+				AND (
+					t.owner_id = $2
+					OR EXISTS(
+						SELECT 1 FROM track_collaborators tc
+						WHERE tc.track_id = t.track_id AND tc.collaborator_user_id = $2 AND tc.status = 'accepted'
+					)
+				)
 		)
-	`, trackID, ownerID).Scan(&exists)
-	return exists, err
+	`, trackID, userID).Scan(&pickable)
+	return pickable, err
 }
 
 // UserUpdate returns the User Update handler.
