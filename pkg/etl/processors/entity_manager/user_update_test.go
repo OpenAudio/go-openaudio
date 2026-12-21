@@ -206,6 +206,74 @@ func TestUserUpdate_DropsArtistPickTrackNotOwned(t *testing.T) {
 	}
 }
 
+// A collaborator can pick a track they don't own once they've accepted the
+// credit, and only for as long as they hold it.
+func TestUserUpdate_ArtistPickCollaboratorTrack(t *testing.T) {
+	const alice, bob = int64(UserIDOffset + 1), int64(UserIDOffset + 2)
+	const trackID = int64(TrackIDOffset + 1)
+
+	for status, want := range map[string]bool{"accepted": true, "pending": false, "rejected": false} {
+		t.Run(status, func(t *testing.T) {
+			pool := setupTestDB(t)
+			seedUser(t, pool, alice, "0xalicewallet", "alice")
+			seedUser(t, pool, bob, "0xbobwallet", "bob")
+			seedTrack(t, pool, trackID, bob)
+			seedTrackCollaborator(t, pool, trackID, alice, bob, status)
+
+			mustHandle(t, UserUpdate(), buildParams(t, pool, EntityTypeUser, ActionUpdate, alice, alice,
+				"0xAliceWallet", `{"artist_pick_track_id":2000001}`))
+			got := artistPick(t, pool, alice)
+			if want && (got == nil || *got != trackID) {
+				t.Errorf("artist_pick_track_id = %v, want %d", got, trackID)
+			}
+			if !want && got != nil {
+				t.Errorf("artist_pick_track_id = %d, want nil (dropped)", *got)
+			}
+		})
+	}
+
+	// Each way a held pick stops resolving; the next edit clears it.
+	for name, end := range map[string]string{
+		"collaborator leaves":        "UPDATE track_collaborators SET status = 'rejected' WHERE track_id = $1",
+		"owner removes collaborator": "DELETE FROM track_collaborators WHERE track_id = $1",
+		"owner deletes track":        "UPDATE tracks SET is_delete = true WHERE track_id = $1",
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := setupTestDB(t)
+			seedUser(t, pool, alice, "0xalicewallet", "alice")
+			seedUser(t, pool, bob, "0xbobwallet", "bob")
+			seedTrack(t, pool, trackID, bob)
+			seedTrackCollaborator(t, pool, trackID, alice, bob, "accepted")
+			mustHandle(t, UserUpdate(), buildParams(t, pool, EntityTypeUser, ActionUpdate, alice, alice,
+				"0xAliceWallet", `{"artist_pick_track_id":2000001}`))
+			if got := artistPick(t, pool, alice); got == nil {
+				t.Fatal("setup: artist_pick_track_id = nil, want the collab track")
+			}
+
+			if _, err := pool.Exec(context.Background(), end, trackID); err != nil {
+				t.Fatalf("end credit: %v", err)
+			}
+			mustHandle(t, UserUpdate(), buildParams(t, pool, EntityTypeUser, ActionUpdate, alice, alice,
+				"0xAliceWallet", `{"artist_pick_track_id":2000001,"bio":"new bio"}`))
+			if got := artistPick(t, pool, alice); got != nil {
+				t.Errorf("artist_pick_track_id = %d, want nil (dropped)", *got)
+			}
+		})
+	}
+}
+
+// seedTrackCollaborator inserts a collaborator credit in the given status.
+func seedTrackCollaborator(t *testing.T, pool *pgxpool.Pool, trackID, collaboratorID, ownerID int64, status string) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `
+		INSERT INTO track_collaborators (
+			track_id, collaborator_user_id, invited_by, status, created_at, updated_at, txhash
+		) VALUES ($1, $2, $3, $4, now(), now(), '0x0')
+	`, trackID, collaboratorID, ownerID, status); err != nil {
+		t.Fatalf("seed track_collaborators: %v", err)
+	}
+}
+
 // Regression (prod, 2026-08-11): deleting the track you'd set as your artist
 // pick used to deadlock your whole profile. Clients resend the full user
 // object on every edit, so the stale pick rode along with an unrelated
