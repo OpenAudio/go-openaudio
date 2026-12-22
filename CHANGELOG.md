@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.15.0](https://github.com/OpenAudio/go-openaudio/compare/v1.14.2...v1.15.0) (2026-12-22)
+
+
+### Features
+
+* **etl:** index tracks.feedback_requested_at ([#625](https://github.com/OpenAudio/go-openaudio/issues/625)) ([17aab31](https://github.com/OpenAudio/go-openaudio/commit/17aab31f4cae32b11030e5b2e030d3686accc5d4))
+* **etl:** index tracks.is_ai_generated ([#642](https://github.com/OpenAudio/go-openaudio/issues/642)) ([e4ba147](https://github.com/OpenAudio/go-openaudio/commit/e4ba1479b244dc87adbe37672af0520247bd909c))
+* **etl:** let accepted collaborators set a track as their artist pick ([#643](https://github.com/OpenAudio/go-openaudio/issues/643)) ([c100733](https://github.com/OpenAudio/go-openaudio/commit/c1007330468d5ade13528f90ed302427eb2514b0))
+* **etl:** save the song position with a favorite ([#644](https://github.com/OpenAudio/go-openaudio/issues/644)) ([c407754](https://github.com/OpenAudio/go-openaudio/commit/c407754d8ad811881ad667aee115e0f56bbf4839))
+* **health:** report low core disk space on the monitored endpoint ([#637](https://github.com/OpenAudio/go-openaudio/issues/637)) ([1aefc5d](https://github.com/OpenAudio/go-openaudio/commit/1aefc5d3c389232f424ef4efc44827807170570a))
+* **mirror:** forward to validators that join after startup ([#640](https://github.com/OpenAudio/go-openaudio/issues/640)) ([36fb5ff](https://github.com/OpenAudio/go-openaudio/commit/36fb5ff016afc44c0e79aca3e81bfe6d4ce9ff3f))
+* **mirror:** re-sign play envelopes so the target admits them ([#634](https://github.com/OpenAudio/go-openaudio/issues/634)) ([232bce9](https://github.com/OpenAudio/go-openaudio/commit/232bce9ab9cc3d1717bf450e69e0dc1dcb38b6f2))
+
+
+### Bug Fixes
+
+* **core:** drop unresolvable prod persistent peer ([#636](https://github.com/OpenAudio/go-openaudio/issues/636)) ([fec22bc](https://github.com/OpenAudio/go-openaudio/commit/fec22bc7e702928a52a7e20633a09beeaa5408cf))
+* **core:** refuse transactions that are already committed ([#609](https://github.com/OpenAudio/go-openaudio/issues/609)) ([fe85b2b](https://github.com/OpenAudio/go-openaudio/commit/fe85b2b2f8c5dce48faa14f21f2630f3f011e205))
+* **core:** refuse user creates and updates the indexer refuses ([#632](https://github.com/OpenAudio/go-openaudio/issues/632)) ([fe28ef4](https://github.com/OpenAudio/go-openaudio/commit/fe28ef4271fb0dab39e43f9a7e4f6a560fd1827f))
+* **etl:** only the artist can start a top-level fan club post ([#641](https://github.com/OpenAudio/go-openaudio/issues/641)) ([8ff71a3](https://github.com/OpenAudio/go-openaudio/commit/8ff71a36ae5ffb4f926f2b57427e911c453a0091))
+* **health:** allow slow validator reports on the 80% consensus check ([#638](https://github.com/OpenAudio/go-openaudio/issues/638)) ([2779756](https://github.com/OpenAudio/go-openaudio/commit/2779756f9bb16ab0b2eceb4b6e21bc4fcf25c7be))
+* **mirror:** find the upload behind a track's audio when attesting ([#626](https://github.com/OpenAudio/go-openaudio/issues/626)) ([5af47bf](https://github.com/OpenAudio/go-openaudio/commit/5af47bf9690de0b89688934634fe72e5f22ac2cb))
+* **storage:** restrict transcode inputs to audio formats ([#635](https://github.com/OpenAudio/go-openaudio/issues/635)) ([aab444d](https://github.com/OpenAudio/go-openaudio/commit/aab444d4ed54af37510072b6e9fe758c967abc3f))
+
 ## [1.14.2](https://github.com/OpenAudio/go-openaudio/compare/v1.14.1...v1.14.2) (2026-11-09)
 
 
