@@ -283,7 +283,7 @@ var compareTables = []compareTable{
 	{
 		Name:      "saves",
 		IDCols:    []string{"user_id", "save_item_id", "save_type"},
-		Columns:   []string{"is_delete", "is_save_of_repost"},
+		Columns:   []string{"is_delete", "is_save_of_repost", "track_timestamp_s"},
 		Where:     "is_current = true",
 		ProdWhere: "is_current = true",
 		CastCols:  map[string]string{"save_type": "save_type::text"},

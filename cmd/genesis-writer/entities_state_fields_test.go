@@ -138,8 +138,9 @@ func TestWriterEmitsStateFieldsTheIndexerReads(t *testing.T) {
 	// --- saves.is_save_of_repost ---------------------------------------------
 	t.Run("save_is_save_of_repost", func(t *testing.T) {
 		exec(src, `CREATE TABLE saves (user_id bigint, save_item_id bigint, save_type text,
-			created_at timestamp, is_delete boolean, is_save_of_repost boolean, is_current boolean)`)
-		exec(src, `INSERT INTO saves VALUES ($1, $2, 'track', $3, false, true, true)`, ownerID, trackID, createdAt)
+			created_at timestamp, is_delete boolean, is_save_of_repost boolean, is_current boolean,
+			track_timestamp_s integer)`)
+		exec(src, `INSERT INTO saves VALUES ($1, $2, 'track', $3, false, true, true, 42)`, ownerID, trackID, createdAt)
 
 		w := newTestWriter(t, src)
 		if err := w.writeSaves(ctx); err != nil {
@@ -152,14 +153,18 @@ func TestWriterEmitsStateFieldsTheIndexerReads(t *testing.T) {
 		replay(t, txs[0])
 
 		var got bool
+		var seconds *int64
 		if err := dst.QueryRow(ctx,
-			`SELECT is_save_of_repost FROM saves WHERE user_id = $1 AND save_item_id = $2 AND is_current = true`,
-			ownerID, trackID).Scan(&got); err != nil {
+			`SELECT is_save_of_repost, track_timestamp_s FROM saves WHERE user_id = $1 AND save_item_id = $2 AND is_current = true`,
+			ownerID, trackID).Scan(&got, &seconds); err != nil {
 			t.Fatalf("query save: %v", err)
 		}
 		if !got {
 			t.Errorf("saves.is_save_of_repost = false, want true (the source row sets it; "+
 				"metadata was %s)", txs[0].GetMetadata())
+		}
+		if seconds == nil || *seconds != 42 {
+			t.Errorf("saves.track_timestamp_s = %v, want 42 (metadata was %s)", seconds, txs[0].GetMetadata())
 		}
 	})
 
