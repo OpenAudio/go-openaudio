@@ -11233,7 +11233,8 @@ CREATE TABLE public.saves (
     created_at timestamp without time zone NOT NULL,
     txhash character varying DEFAULT ''::character varying NOT NULL,
     slot integer,
-    is_save_of_repost boolean DEFAULT false NOT NULL
+    is_save_of_repost boolean DEFAULT false NOT NULL,
+    track_timestamp_s integer
 );
 
 

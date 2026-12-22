@@ -29,10 +29,12 @@ type socialMeta struct {
 // made from a repost in someone's feed rather than from the item itself. The
 // indexer reads it in insertSave with a default of false, so `omitempty` cannot
 // flip a value on read and the key rides only on the 28,155 source rows that
-// actually set it rather than on every save.
+// actually set it rather than on every save. track_timestamp_s is a pointer so a
+// save at 0 seconds stays distinct from a save with no position.
 type saveMeta struct {
 	socialMeta
-	IsSaveOfRepost bool `json:"is_save_of_repost,omitempty"`
+	IsSaveOfRepost  bool   `json:"is_save_of_repost,omitempty"`
+	TrackTimestampS *int64 `json:"track_timestamp_s,omitempty"`
 }
 
 // repostMeta is the repost counterpart of saveMeta: is_repost_of_repost marks a
@@ -92,31 +94,33 @@ func (w *Writer) writeFollows(ctx context.Context) error {
 
 func (w *Writer) writeSaves(ctx context.Context) error {
 	type save struct {
-		userID, itemID int64
-		wallet         string
-		saveType       string
-		createdAt      time.Time
-		isDelete       bool
-		isSaveOfRepost bool
+		userID, itemID  int64
+		wallet          string
+		saveType        string
+		createdAt       time.Time
+		isDelete        bool
+		isSaveOfRepost  bool
+		trackTimestampS *int64
 	}
 	return processBatched(ctx, w, "saves",
 		`SELECT count(*) FROM saves s
 		JOIN users u ON u.user_id = s.user_id AND u.is_current = true AND u.wallet IS NOT NULL AND u.wallet <> ''
 		WHERE s.is_current = true`,
-		`SELECT s.user_id, s.save_item_id, LOWER(u.wallet), s.save_type, s.created_at, s.is_delete, s.is_save_of_repost
+		`SELECT s.user_id, s.save_item_id, LOWER(u.wallet), s.save_type, s.created_at, s.is_delete, s.is_save_of_repost, s.track_timestamp_s
 		FROM saves s
 		JOIN users u ON u.user_id = s.user_id AND u.is_current = true AND u.wallet IS NOT NULL AND u.wallet <> ''
 		WHERE s.is_current = true
 		ORDER BY s.user_id, s.save_item_id`,
 		func(rows pgx.Rows) (save, error) {
 			var s save
-			err := rows.Scan(&s.userID, &s.itemID, &s.wallet, &s.saveType, &s.createdAt, &s.isDelete, &s.isSaveOfRepost)
+			err := rows.Scan(&s.userID, &s.itemID, &s.wallet, &s.saveType, &s.createdAt, &s.isDelete, &s.isSaveOfRepost, &s.trackTimestampS)
 			return s, err
 		},
 		func(ctx context.Context, s save) error {
 			metaJSON, err := json.Marshal(saveMeta{
-				socialMeta:     socialMeta{CreatedAt: fmtCreatedAt(s.createdAt), IsDelete: s.isDelete},
-				IsSaveOfRepost: s.isSaveOfRepost,
+				socialMeta:      socialMeta{CreatedAt: fmtCreatedAt(s.createdAt), IsDelete: s.isDelete},
+				IsSaveOfRepost:  s.isSaveOfRepost,
+				TrackTimestampS: s.trackTimestampS,
 			})
 			if err != nil {
 				return fmt.Errorf("marshal save metadata: %w", err)

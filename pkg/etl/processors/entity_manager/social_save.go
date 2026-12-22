@@ -2,6 +2,7 @@ package entity_manager
 
 import (
 	"context"
+	"math"
 	"strings"
 
 	"github.com/OpenAudio/go-openaudio/pkg/etl/db"
@@ -87,6 +88,7 @@ func validateUnsave(ctx context.Context, params *Params) error {
 func insertSave(ctx context.Context, params *Params, isDelete bool) error {
 	saveType := resolveSaveType(ctx, params)
 	isSaveOfRepost := params.MetadataBoolOr("is_save_of_repost", false)
+	trackTimestamp, hasTimestamp := saveTrackTimestamp(params, saveType, isDelete)
 
 	// Upsert the single current row in place (arbiter: saves_current_uniq_idx).
 	// Replaces demote-then-insert: avoids unbounded is_current=false history and
@@ -94,17 +96,33 @@ func insertSave(ctx context.Context, params *Params, isDelete bool) error {
 	_, err := params.DBTX.Exec(ctx, `
 		INSERT INTO saves (
 			user_id, save_item_id, save_type, is_current, is_delete, is_save_of_repost,
-			created_at, txhash, blocknumber
-		) VALUES ($1, $2, $3::savetype, true, $4, $5, $6, $7, $8)
+			created_at, txhash, blocknumber, track_timestamp_s
+		) VALUES ($1, $2, $3::savetype, true, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (user_id, save_item_id, save_type) WHERE is_current = true
 		DO UPDATE SET
 			is_delete = EXCLUDED.is_delete,
 			is_save_of_repost = EXCLUDED.is_save_of_repost,
 			created_at = EXCLUDED.created_at,
 			txhash = EXCLUDED.txhash,
-			blocknumber = EXCLUDED.blocknumber
-	`, params.UserID, params.EntityID, saveType, isDelete, isSaveOfRepost, params.BlockTime, params.TxHash, params.BlockNumber)
+			blocknumber = EXCLUDED.blocknumber,
+			track_timestamp_s = EXCLUDED.track_timestamp_s
+	`, params.UserID, params.EntityID, saveType, isDelete, isSaveOfRepost, params.BlockTime, params.TxHash, params.BlockNumber,
+		nullableInt(trackTimestamp, hasTimestamp))
 	return err
+}
+
+// saveTrackTimestamp returns how far into the track, in seconds, the listener
+// was when they saved it. Clients only send it while the track is playing, so
+// most saves have none. A bad value is dropped rather than rejecting the save.
+func saveTrackTimestamp(params *Params, saveType string, isDelete bool) (int64, bool) {
+	if isDelete || saveType != "track" {
+		return 0, false
+	}
+	seconds, ok := params.MetadataInt64("track_timestamp_s")
+	if !ok || seconds < 0 || seconds > math.MaxInt32 {
+		return 0, false
+	}
+	return seconds, true
 }
 
 func saveExists(ctx context.Context, dbtx db.DBTX, userID, itemID int64, saveType string) (bool, error) {
